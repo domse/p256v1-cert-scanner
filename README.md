@@ -6,13 +6,12 @@ including the root CA, and groups hosts by where the curve is used.
 
 ## Requirements
 
-- Python 3.13 or newer, with `ssl.SSLSocket.get_verified_chain()` support
-- The `openssl` command on your `PATH`
-- Bash when using the shell launcher
-- Network access to the target hosts and a configured local CA trust store
+- Bash 3.2 or newer (including the Bash shipped with macOS)
+- OpenSSL 1.1.1 or newer on your `PATH`; LibreSSL is not supported
+- Standard Unix tools: `awk`, `cat`, `dirname`, `mkdir`, `mktemp`, `rm`, and `sleep`
+- Network access to the target hosts and a local PEM CA trust bundle
 
-No third-party Python packages are needed. The test suite uses OpenSSL 3's
-`req -noenc` option.
+**The shell scanner runs entirely in Bash with OpenSSL. Python is not required.**
 
 ## Quick start
 
@@ -28,13 +27,7 @@ This scans the hosts in the bundled `url-list.txt`. To use another list:
 bash scan-certs.sh /path/to/hosts.txt
 ```
 
-You can also run the Python entry point directly:
-
-```bash
-python3 scan_certs.py hosts.txt
-```
-
-Without an argument, both entry points use `url-list.txt` next to the scripts,
+Without an argument, the scanner uses `url-list.txt` next to the script,
 regardless of your current working directory. Custom relative paths are resolved
 from your current working directory.
 
@@ -46,7 +39,7 @@ the server certificate through intermediate CAs to the root CA:
 ```bash
 bash scan-certs.sh --fullchain
 bash scan-certs.sh --fullchain /path/to/hosts.txt
-python3 scan_certs.py hosts.txt --fullchain
+bash scan-certs.sh hosts.txt --fullchain
 ```
 
 Each certificate is listed with its role, subject, issuer, and whether its public
@@ -55,6 +48,26 @@ is the locally verified chain, including the trusted root even when the server
 does not send it. Without this option, the compact report is used.
 
 Run `bash scan-certs.sh --help` to display the available arguments.
+
+### Trust configuration and timeouts
+
+The scanner uses `SSL_CERT_FILE` when set. Otherwise, it looks for `cert.pem` in
+OpenSSL's configured directory, then common Linux/macOS CA bundle locations.
+Choose a different PEM bundle explicitly with `--ca-file`:
+
+```bash
+bash scan-certs.sh --ca-file /path/to/ca-bundle.pem --timeout 15 hosts.txt
+```
+
+`--ca-file` takes precedence over `SSL_CERT_FILE`. Only certificates from the
+selected bundle are used as trust anchors; a root sent by a server is not trusted
+automatically. Trust directories and the macOS Keychain are not imported.
+Install OpenSSL and a CA bundle if your system only provides LibreSSL.
+
+The TLS connection timeout defaults to 10 seconds per host and accepts values
+from 1 to 120 seconds. No GNU `timeout` command is needed. Chain reconstruction
+is limited to 16 certificates and 100 candidate path steps per host; exceeding
+these limits produces an error rather than an incomplete classification.
 
 ## Target list
 
@@ -71,6 +84,8 @@ Blank lines and lines beginning with `#` after optional whitespace are ignored.
 Surrounding whitespace is stripped, and identical entries are scanned only once.
 A UTF-8 byte order mark and Windows line endings are supported. HTTP URLs are
 rejected. The default port is 443; an explicit port overrides it.
+URLs containing credentials are rejected. IPv6 literals must be enclosed in
+brackets, for example `https://[2001:db8::1]:443`.
 
 The scanner performs a TLS handshake. It does not fetch pages, follow redirects,
 or use the path or query in a URL.
@@ -100,10 +115,13 @@ server certificate.
 Connection, certificate verification, and certificate parsing failures appear
 under `Unclassified / Errors`. They are never counted as absence of P-256.
 
-The scanner uses Python's default CA trust configuration and validates the server
-hostname. Classification requires a chain ending in a self-issued CA certificate.
-Results describe the chain selected by the local TLS implementation and trust
-store; another machine or a later scan may select a different chain.
+The scanner validates the server hostname (or IP subject alternative name),
+certificate validity periods, server authentication purpose, and chain using
+OpenSSL. It reconstructs a complete verified path from the server certificate to
+a self-issued CA in the selected trust bundle, including roots omitted by the
+server. It does not fetch missing intermediates. Results describe one valid path
+under that local trust configuration; another machine or a later scan may select
+a different chain.
 
 Only **certificate public keys** are checked. The result does not describe the
 certificate signature algorithm or the curve negotiated for TLS key exchange.
@@ -130,23 +148,32 @@ security standard. This scanner is not a comprehensive TLS security assessment.
 
 ## Development
 
-Run the tests from the project directory:
+Run the Bash integration tests from the project directory:
 
 ```bash
-python3 -m unittest -v
+bash -n scan-certs.sh
+bash -n test-scan-certs.sh
+bash test-scan-certs.sh
 ```
 
-Tests generate temporary certificates and perform an in-memory TLS handshake;
-they do not require external network access. They cover root CA priority, server
-and intermediate matches, independent server certificate status, absence of P-256,
-incomplete chains, full-chain output, argument forwarding, and separate error
-reporting. For contributions, update the
-tests when behavior changes and keep this README aligned with the command-line
-output.
+Tests generate temporary certificates and start TLS servers on `127.0.0.1`. They
+need local socket access, but no Internet connection or Python. Coverage includes
+root CA priority, server and intermediate matches, roots omitted by the server,
+full-chain output, hostname/IP verification, missing intermediates, untrusted
+server-sent roots, input normalization, timeouts, and execution without Python.
+
+The original Python implementation remains available as an optional alternative
+with `python3 scan_certs.py [--fullchain] [hosts.txt]`. It requires Python 3.13 or
+newer. Its separate test suite runs with `python3 -m unittest -v` and requires
+OpenSSL 3 or newer (`req -noenc`). The Bash scanner does not call either file.
+
+For contributions, update the tests when behavior changes and keep this README
+aligned with the command-line output.
 
 ## Files
 
-- `scan-certs.sh`: Bash launcher
-- `scan_certs.py`: TLS scanning, certificate inspection, and reporting
+- `scan-certs.sh`: Standalone Bash/OpenSSL scanner
+- `test-scan-certs.sh`: Bash integration tests with local TLS servers
+- `scan_certs.py`: Optional Python scanner
 - `url-list.txt`: Default target list
-- `test_scan_certs.py`: Standard-library test suite
+- `test_scan_certs.py`: Tests for the optional Python implementation
