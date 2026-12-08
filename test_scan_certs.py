@@ -77,6 +77,99 @@ class CertificateTests(unittest.TestCase):
         self.assertFalse(self.info("signed_by_256")["p256"])
         self.assertTrue(self.info("root256")["p256"])
 
+    def test_scan_reports_server_key_independently_of_ca_matches(self):
+        cases = (
+            (("both256", "root256"), scan_certs.CATEGORIES[0], True),
+            (("signed_by_256", "root256"), scan_certs.CATEGORIES[0], False),
+            (("leaf256", "root384"), scan_certs.CATEGORIES[1], True),
+            (("via_intermediate", "intermediate", "root384"),
+             scan_certs.CATEGORIES[1], False),
+            (("leaf384", "root384"), scan_certs.CATEGORIES[2], False),
+        )
+        for names, expected_category, expected_server in cases:
+            with self.subTest(chain=names):
+                chain = [ssl.PEM_cert_to_DER_cert(
+                    (self.directory / f"{name}.pem").read_text()) for name in names]
+                with patch.object(scan_certs.ssl, "create_default_context") as context:
+                    with patch.object(scan_certs.socket, "create_connection"):
+                        tls = context.return_value.wrap_socket.return_value.__enter__.return_value
+                        tls.get_verified_chain.return_value = chain
+                        category, hits, server_p256, verified = scan_certs.scan("scanner.test")
+                self.assertEqual(category, expected_category)
+                self.assertIs(server_p256, expected_server)
+                self.assertEqual(verified, [self.info(name) for name in names])
+                self.assertEqual(any(hit.startswith("Server certificate:") for hit in hits),
+                                 expected_server)
+
+    def test_output_reports_server_key_even_when_root_takes_priority(self):
+        target_list = self.directory / "server-status.txt"
+        target_list.write_text("both.test\nroot-only.test\n")
+        output = io.StringIO()
+        results = [(scan_certs.CATEGORIES[0], [], True, []),
+                   (scan_certs.CATEGORIES[0], [], False, [])]
+        with patch.object(scan_certs, "scan", side_effect=results):
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(scan_certs.main([str(target_list)]), 0)
+        report = output.getvalue()
+        self.assertIn("both.test: prime256v1 in root CA; "
+                      "Server certificate uses prime256v1: yes", report)
+        self.assertIn("root-only.test: prime256v1 in root CA; "
+                      "Server certificate uses prime256v1: no", report)
+        self.assertIn("  both.test\n    Server certificate uses prime256v1: yes", report)
+        self.assertIn("  root-only.test\n    Server certificate uses prime256v1: no", report)
+
+    def test_fullchain_includes_all_certificates_in_order(self):
+        target_list = self.directory / "full chain targets.txt"
+        target_list.write_text("scanner.test\n")
+        chain = [self.info(name) for name in
+                 ("via_intermediate", "intermediate", "root384")]
+        result = (scan_certs.CATEGORIES[1], ["Intermediate CA: CN=intermediate"], False, chain)
+        for argv in (["--fullchain", str(target_list)],
+                     [str(target_list), "--fullchain"], [str(target_list)]):
+            with self.subTest(argv=argv):
+                output = io.StringIO()
+                with patch.object(scan_certs, "scan", return_value=result):
+                    with contextlib.redirect_stdout(output):
+                        self.assertEqual(scan_certs.main(argv), 0)
+                report = output.getvalue()
+                if "--fullchain" in argv:
+                    self.assertIn("Verified certificate chain (server to root CA):", report)
+                    positions = [report.index(f"{index}. {role}") for index, role in
+                                 enumerate(("Server certificate", "Intermediate CA", "Root CA"), 1)]
+                    self.assertEqual(positions, sorted(positions))
+                    for cert in chain:
+                        self.assertIn(f"Subject: {cert['subject']}\n"
+                                      f"         Issuer: {cert['issuer']}\n"
+                                      f"         Uses prime256v1: {'yes' if cert['p256'] else 'no'}",
+                                      report)
+                else:
+                    self.assertNotIn("Verified certificate chain", report)
+                    self.assertNotIn("Subject:", report)
+                    self.assertIn("Intermediate CA: CN=intermediate", report)
+
+    def test_fullchain_without_file_uses_default_list(self):
+        output = io.StringIO()
+        chain = [self.info("leaf384"), self.info("root384")]
+        with patch.object(Path, "read_text", autospec=True, return_value="scanner.test\n") as read:
+            with patch.object(scan_certs, "scan", return_value=(scan_certs.CATEGORIES[2], [], False, chain)):
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(scan_certs.main(["--fullchain"]), 0)
+        self.assertEqual(read.call_args.args[0],
+                         Path(scan_certs.__file__).with_name("Liste-URL.txt"))
+        self.assertIn("Subject: CN=leaf384", output.getvalue())
+
+    def test_shell_launcher_forwards_fullchain_and_file(self):
+        target_list = self.directory / "invalid targets.txt"
+        target_list.write_text("http://scanner.test\n")
+        result = subprocess.run(
+            ["bash", str(Path(scan_certs.__file__).with_name("scan-certs.sh")),
+             "--fullchain", str(target_list)],
+            cwd=self.directory, capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("http://scanner.test: ERROR", result.stdout)
+        self.assertEqual(result.stderr, "")
+
     def test_missing_root_is_not_classified_as_absent(self):
         with self.assertRaisesRegex(ValueError, "Root CA"):
             scan_certs.classify([self.info("via_intermediate"), self.info("intermediate")])
@@ -118,7 +211,7 @@ class CertificateTests(unittest.TestCase):
         def fake_scan(target):
             if target == "bad.test":
                 raise ssl.SSLCertVerificationError("Test error")
-            return scan_certs.CATEGORIES[2], []
+            return scan_certs.CATEGORIES[2], [], False, []
         output = io.StringIO()
         with patch.object(scan_certs, "scan", side_effect=fake_scan) as mocked:
             with contextlib.redirect_stdout(output):

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Classify certificate public keys in a locally verified HTTPS chain."""
 
+import argparse
 import re
 import shutil
 import socket
@@ -58,6 +59,16 @@ def classify(chain):
     return CATEGORIES[2]
 
 
+def certificate_role(index, chain_length):
+    if chain_length == 1:
+        return "Server certificate / Root CA"
+    if index == 0:
+        return "Server certificate"
+    if index == chain_length - 1:
+        return "Root CA"
+    return "Intermediate CA"
+
+
 def scan(target):
     url = urlsplit(target if "://" in target else f"https://{target}")
     if url.scheme != "https" or not url.hostname:
@@ -72,25 +83,27 @@ def scan(target):
     hits = []
     for index, cert in enumerate(chain):
         if cert["p256"]:
-            role = "Root CA" if index == len(chain) - 1 else (
-                "Server certificate" if index == 0 else "Intermediate CA"
-            )
+            role = certificate_role(index, len(chain))
             hits.append(f"{role}: {cert['subject']}")
-    return category, hits
+    return category, hits, chain[0]["p256"], chain
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
-    if len(argv) > 1:
-        print("Usage: bash scan-certs.sh [URL-list-file]", file=sys.stderr)
-        return 1
+    parser = argparse.ArgumentParser(
+        description="Scan HTTPS certificate public keys for prime256v1 (P-256).")
+    parser.add_argument("--fullchain", action="store_true",
+                        help="include every certificate in the locally verified chain")
+    parser.add_argument("url_list", nargs="?", type=Path,
+                        default=Path(__file__).with_name("Liste-URL.txt"),
+                        help="target list file (default: Liste-URL.txt next to the script)")
+    args = parser.parse_args(argv)
     if not hasattr(ssl.SSLSocket, "get_verified_chain"):
         print("Python 3.13 or newer is required.", file=sys.stderr)
         return 1
     if not shutil.which("openssl"):
         print("Required program not found: openssl", file=sys.stderr)
         return 1
-    path = Path(argv[0]) if argv else Path(__file__).with_name("Liste-URL.txt")
+    path = args.url_list
     try:
         targets = list(dict.fromkeys(
             line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines()
@@ -109,9 +122,11 @@ def main(argv=None):
     print("If multiple certificates match, the root CA takes priority.\n", flush=True)
     for target in targets:
         try:
-            category, hits = scan(target)
-            groups[category].append((target, hits))
-            print(f"{target}: {category}", flush=True)
+            category, hits, server_p256, chain = scan(target)
+            server_status = "yes" if server_p256 else "no"
+            groups[category].append((target, hits, server_status, chain))
+            print(f"{target}: {category}; "
+                  f"Server certificate uses prime256v1: {server_status}", flush=True)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             message = str(exc)
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
@@ -124,10 +139,19 @@ def main(argv=None):
         print(f"\n{category} ({len(entries)})")
         if not entries:
             print("  –")
-        for target, hits in entries:
+        for target, hits, server_status, chain in entries:
             print(f"  {target}")
-            for hit in hits:
-                print(f"    {hit}")
+            print(f"    Server certificate uses prime256v1: {server_status}")
+            if args.fullchain:
+                print("    Verified certificate chain (server to root CA):")
+                for index, cert in enumerate(chain):
+                    print(f"      {index + 1}. {certificate_role(index, len(chain))}")
+                    print(f"         Subject: {cert['subject']}")
+                    print(f"         Issuer: {cert['issuer']}")
+                    print(f"         Uses prime256v1: {'yes' if cert['p256'] else 'no'}")
+            else:
+                for hit in hits:
+                    print(f"    {hit}")
     if errors:
         print(f"\nUnclassified / Errors ({len(errors)})")
         for target, message in errors:

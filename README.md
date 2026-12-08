@@ -38,6 +38,24 @@ Without an argument, both entry points use `Liste-URL.txt` next to the scripts,
 regardless of your current working directory. Custom relative paths are resolved
 from your current working directory.
 
+### Show the full certificate chain
+
+Add `--fullchain` to include every certificate in the final report, ordered from
+the server certificate through intermediate CAs to the root CA:
+
+```bash
+bash scan-certs.sh --fullchain
+bash scan-certs.sh --fullchain /path/to/hosts.txt
+python3 scan_certs.py hosts.txt --fullchain
+```
+
+Each certificate is listed with its role, subject, issuer, and whether its public
+key uses prime256v1. This includes certificates that do not use P-256. The chain
+is the locally verified chain, including the trusted root even when the server
+does not send it. Without this option, the compact report is used.
+
+Run `bash scan-certs.sh --help` to display the available arguments.
+
 ## Target list
 
 Use a UTF-8 text file with one hostname or HTTPS URL per line:
@@ -68,6 +86,17 @@ three categories and lists the subjects and roles of matching certificates:
 | `prime256v1 in certificate chain` | A server or intermediate CA certificate uses P-256, while the root CA does not. |
 | `prime256v1 not in use` | No certificate public key in the verified chain uses P-256. |
 
+Each successful scan also explicitly reports whether the **server certificate
+itself** uses P-256, in both the status line and the final report:
+
+```text
+example.com: prime256v1 in root CA; Server certificate uses prime256v1: no
+```
+
+This status checks the server certificate's own public key independently of CA
+matches. A root CA match can therefore appear with either `yes` or `no` for the
+server certificate.
+
 Connection, certificate verification, and certificate parsing failures appear
 under `Unclassified / Errors`. They are never counted as absence of P-256.
 
@@ -85,6 +114,7 @@ certificate signature algorithm or the curve negotiated for TLS key exchange.
 | --- | --- |
 | `0` | Every target was scanned and classified successfully. |
 | `1` | At least one target failed, or a startup/input error occurred. |
+| `2` | Invalid command-line arguments. |
 
 ## Development
 
@@ -96,9 +126,11 @@ python3 -m unittest -v
 
 Tests generate temporary certificates and perform an in-memory TLS handshake;
 they do not require external network access. They cover root CA priority, server
-and intermediate matches, absence of P-256, incomplete chains, and separate error
-reporting. For contributions, update the tests when behavior changes and keep
-this README aligned with the command-line output.
+and intermediate matches, independent server certificate status, absence of P-256,
+incomplete chains, full-chain output, argument forwarding, and separate error
+reporting. For contributions, update the
+tests when behavior changes and keep this README aligned with the command-line
+output.
 
 ## Files
 

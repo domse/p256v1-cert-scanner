@@ -1,3 +1,4 @@
 amazon.de
-paloaltonetworks.com
+google.de
+cloudflare.com
 example.com
