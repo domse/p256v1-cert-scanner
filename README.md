@@ -11,7 +11,8 @@ including the root CA, and groups hosts by where the curve is used.
 - Standard Unix tools: `awk`, `cat`, `dirname`, `mkdir`, `mktemp`, `rm`, and `sleep`
 - Network access to the target hosts and a local PEM CA trust bundle
 
-**The shell scanner runs entirely in Bash with OpenSSL. Python is not required.**
+The scanner is implemented in Bash and uses OpenSSL for TLS and certificate
+inspection.
 
 ## Quick start
 
@@ -157,15 +158,10 @@ bash test-scan-certs.sh
 ```
 
 Tests generate temporary certificates and start TLS servers on `127.0.0.1`. They
-need local socket access, but no Internet connection or Python. Coverage includes
+need local socket access, but no Internet connection. Coverage includes
 root CA priority, server and intermediate matches, roots omitted by the server,
 full-chain output, hostname/IP verification, missing intermediates, untrusted
-server-sent roots, input normalization, timeouts, and execution without Python.
-
-The original Python implementation remains available as an optional alternative
-with `python3 scan_certs.py [--fullchain] [hosts.txt]`. It requires Python 3.13 or
-newer. Its separate test suite runs with `python3 -m unittest -v` and requires
-OpenSSL 3 or newer (`req -noenc`). The Bash scanner does not call either file.
+server-sent roots, input normalization, timeouts, and standalone execution.
 
 For contributions, update the tests when behavior changes and keep this README
 aligned with the command-line output.
@@ -174,6 +170,4 @@ aligned with the command-line output.
 
 - `scan-certs.sh`: Standalone Bash/OpenSSL scanner
 - `test-scan-certs.sh`: Bash integration tests with local TLS servers
-- `scan_certs.py`: Optional Python scanner
 - `url-list.txt`: Default target list
-- `test_scan_certs.py`: Tests for the optional Python implementation
