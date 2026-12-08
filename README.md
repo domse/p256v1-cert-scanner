@@ -108,6 +108,18 @@ store; another machine or a later scan may select a different chain.
 Only **certificate public keys** are checked. The result does not describe the
 certificate signature algorithm or the curve negotiated for TLS key exchange.
 
+## Disclaimer
+
+This tool is provided "as is", without warranty of accuracy, completeness, or
+fitness for a particular purpose. Use it at your own risk and independently
+verify results before making security or operational decisions.
+
+Results are a snapshot of the certificate chain selected for a single TLS
+connection using the local trust configuration. They may vary over time, between
+clients, or across server endpoints. The presence or absence of prime256v1 alone
+does not establish that a service is secure, vulnerable, or compliant with any
+security standard. This scanner is not a comprehensive TLS security assessment.
+
 ## Exit codes
 
 | Code | Meaning |
