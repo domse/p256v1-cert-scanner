@@ -22,7 +22,7 @@ From the project directory, run:
 bash scan-certs.sh
 ```
 
-This scans the hosts in the bundled `Liste-URL.txt`. To use another list:
+This scans the hosts in the bundled `url-list.txt`. To use another list:
 
 ```bash
 bash scan-certs.sh /path/to/hosts.txt
@@ -34,7 +34,7 @@ You can also run the Python entry point directly:
 python3 scan_certs.py hosts.txt
 ```
 
-Without an argument, both entry points use `Liste-URL.txt` next to the scripts,
+Without an argument, both entry points use `url-list.txt` next to the scripts,
 regardless of your current working directory. Custom relative paths are resolved
 from your current working directory.
 
@@ -136,5 +136,5 @@ output.
 
 - `scan-certs.sh`: Bash launcher
 - `scan_certs.py`: TLS scanning, certificate inspection, and reporting
-- `Liste-URL.txt`: Default target list
+- `url-list.txt`: Default target list
 - `test_scan_certs.py`: Standard-library test suite

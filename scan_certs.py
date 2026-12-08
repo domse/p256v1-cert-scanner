@@ -94,8 +94,8 @@ def main(argv=None):
     parser.add_argument("--fullchain", action="store_true",
                         help="include every certificate in the locally verified chain")
     parser.add_argument("url_list", nargs="?", type=Path,
-                        default=Path(__file__).with_name("Liste-URL.txt"),
-                        help="target list file (default: Liste-URL.txt next to the script)")
+                        default=Path(__file__).with_name("url-list.txt"),
+                        help="target list file (default: url-list.txt next to the script)")
     args = parser.parse_args(argv)
     if not hasattr(ssl.SSLSocket, "get_verified_chain"):
         print("Python 3.13 or newer is required.", file=sys.stderr)

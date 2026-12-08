@@ -155,7 +155,7 @@ class CertificateTests(unittest.TestCase):
                 with contextlib.redirect_stdout(output):
                     self.assertEqual(scan_certs.main(["--fullchain"]), 0)
         self.assertEqual(read.call_args.args[0],
-                         Path(scan_certs.__file__).with_name("Liste-URL.txt"))
+                         Path(scan_certs.__file__).with_name("url-list.txt"))
         self.assertIn("Subject: CN=leaf384", output.getvalue())
 
     def test_shell_launcher_forwards_fullchain_and_file(self):
