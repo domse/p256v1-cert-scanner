@@ -7,12 +7,13 @@ including the root CA, and groups hosts by where the curve is used.
 ## Requirements
 
 - Bash 3.2 or newer (including the Bash shipped with macOS)
-- OpenSSL 1.1.1 or newer on your `PATH`; LibreSSL is not supported
-- Standard Unix tools: `awk`, `cat`, `dirname`, `mkdir`, `mktemp`, `rm`, and `sleep`
+- OpenSSL 1.1.1 or newer, or LibreSSL 3.3.6, on your `PATH`
+- Standard Unix tools: `awk`, `cat`, `dirname`, `mkdir`, `mktemp`, `od`, `rm`,
+  `sleep`, and `tr`
 - Network access to the target hosts and a local PEM CA trust bundle
 
-The scanner is implemented in Bash and uses OpenSSL for TLS and certificate
-inspection.
+The scanner is implemented in Bash and uses the `openssl` command supplied by
+OpenSSL or LibreSSL for TLS and certificate inspection.
 
 ## Quick start
 
@@ -63,12 +64,38 @@ bash scan-certs.sh --ca-file /path/to/ca-bundle.pem --timeout 15 hosts.txt
 `--ca-file` takes precedence over `SSL_CERT_FILE`. Only certificates from the
 selected bundle are used as trust anchors; a root sent by a server is not trusted
 automatically. Trust directories and the macOS Keychain are not imported.
-Install OpenSSL and a CA bundle if your system only provides LibreSSL.
 
 The TLS connection timeout defaults to 10 seconds per host and accepts values
 from 1 to 120 seconds. No GNU `timeout` command is needed. Chain reconstruction
 is limited to 16 certificates and 100 candidate path steps per host; exceeding
 these limits produces an error rather than an incomplete classification.
+
+### LibreSSL on macOS
+
+The system-provided LibreSSL 3.3.6 is supported. The scanner detects which
+implementation provides `openssl` on your `PATH`. To select the macOS binary
+explicitly:
+
+```bash
+OPENSSL_BIN=/usr/bin/openssl bash scan-certs.sh --fullchain
+```
+
+`OPENSSL_BIN` also accepts an absolute path to another OpenSSL/LibreSSL executable.
+Check its version with `/usr/bin/openssl version` or `openssl version`.
+
+LibreSSL 3.3.6 lacks several OpenSSL CLI options. The compatibility path uses
+`certhash`, validates complete certificate paths, and checks host identities
+directly against the certificate's DER-encoded Subject Alternative Name (SAN)
+extension. Trust, validity periods, purpose, and CA constraints remain checked.
+See the [LibreSSL command reference](https://man.openbsd.org/OpenBSD-7.0/openssl.1)
+for the available CLI options.
+
+For LibreSSL, a matching **DNS SAN or IP SAN is required**; a Common Name alone is
+not accepted. DNS matches ignore ASCII case. A wildcard must occupy the entire
+leftmost label and matches exactly one label, so `*.example.com` matches
+`www.example.com`, but not `example.com` or `a.b.example.com`. IPv4 and IPv6
+addresses must match an IP SAN. Internationalized hostnames must use their ASCII
+(Punycode) form.
 
 ## Target list
 
@@ -118,11 +145,11 @@ under `Unclassified / Errors`. They are never counted as absence of P-256.
 
 The scanner validates the server hostname (or IP subject alternative name),
 certificate validity periods, server authentication purpose, and chain using
-OpenSSL. It reconstructs a complete verified path from the server certificate to
-a self-issued CA in the selected trust bundle, including roots omitted by the
-server. It does not fetch missing intermediates. Results describe one valid path
-under that local trust configuration; another machine or a later scan may select
-a different chain.
+OpenSSL or LibreSSL. It reconstructs a complete verified path from the server
+certificate to a self-issued CA in the selected trust bundle, including roots
+omitted by the server. It does not fetch missing intermediates. Results describe
+one valid path under that local trust configuration; another machine or a later
+scan may select a different chain.
 
 Only **certificate public keys** are checked. The result does not describe the
 certificate signature algorithm or the curve negotiated for TLS key exchange.
@@ -157,17 +184,29 @@ bash -n test-scan-certs.sh
 bash test-scan-certs.sh
 ```
 
-Tests generate temporary certificates and start TLS servers on `127.0.0.1`. They
-need local socket access, but no Internet connection. Coverage includes
+To test the macOS LibreSSL binary explicitly:
+
+```bash
+OPENSSL_BIN=/usr/bin/openssl bash test-scan-certs.sh
+```
+
+Tests generate temporary certificates and connect to test TLS servers through
+`127.0.0.1`. They need local socket access, but no Internet connection. LibreSSL's
+test server only accepts a port and listens on all interfaces during these tests;
+the tests stop it on exit. OpenSSL test servers bind to `127.0.0.1`.
+Coverage includes
 root CA priority, server and intermediate matches, roots omitted by the server,
 full-chain output, hostname/IP verification, missing intermediates, untrusted
 server-sent roots, input normalization, timeouts, and standalone execution.
+Additional checks cover RSA CAs, expired certificates, server authentication
+purpose, CA name constraints, DNS wildcards, IPv6 normalization, and SAN values
+containing delimiters or embedded NULs.
 
 For contributions, update the tests when behavior changes and keep this README
 aligned with the command-line output.
 
 ## Files
 
-- `scan-certs.sh`: Standalone Bash/OpenSSL scanner
+- `scan-certs.sh`: Standalone Bash scanner for OpenSSL and LibreSSL
 - `test-scan-certs.sh`: Bash integration tests with local TLS servers
 - `url-list.txt`: Default target list
